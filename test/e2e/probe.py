@@ -32,6 +32,21 @@ def http_target(path: str) -> str:
     return text if text.startswith("/") else "/" + text
 
 
+# Coraza's XML body processor sets AutoClose to the HTML void set, so a
+# <param>...</param> payload is a syntax error and rule 200002 answers 400.
+_HTML_VOID_END = re.compile(
+    br"</(?:basefont|br|area|link|img|param|hr|input|col|frame|isindex|base|meta)\s*>",
+    re.IGNORECASE,
+)
+
+
+def xml_content_type(ctype: str, body: bytes) -> str:
+    media = ctype.split(";", 1)[0].strip().lower()
+    if media in ("application/xml", "text/xml") and _HTML_VOID_END.search(body):
+        return "text/plain"
+    return ctype
+
+
 def multipart_body(body: bytes, ctype: str) -> bytes:
     """CRLF line endings, a blank line before part content, and a closing boundary.
 
@@ -116,6 +131,8 @@ def main() -> None:
         for name, value in extra:
             if name.lower() in skip:
                 continue
+            if name.lower() == "content-type" and body is not None:
+                value = xml_content_type(value, body)
             conn.putheader(name, value)
         if body is not None:
             conn.putheader("Content-Length", str(len(body)))
