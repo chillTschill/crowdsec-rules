@@ -5,13 +5,11 @@
 # (60 collections). A matching request must be 403. GET / must be 200 while
 # that policy is attached.
 #
-# KUBEWAF_SOURCE=ref builds the commit selected by CSC_CONVERT_VERSION
-# (or KUBEWAF_REF) and installs charts/kubewaf from that tree.
-# KUBEWAF_SOURCE=release installs KUBEWAF_CHART_OCI. An empty
-# KUBEWAF_CHART_VERSION uses the latest kubeWAF GitHub release.
-# CrowdSecCollection is unreleased, so versions.env keeps source=ref until
-# kubewaf-io/kubewaf#210 is released. test/e2e/platform-envoyproxy.yaml is the
-# Envoy config applied here; it has to match that kubeWAF build.
+# KUBEWAF_SOURCE=release installs KUBEWAF_CHART_OCI at KUBEWAF_CHART_VERSION.
+# An empty version uses the latest kubeWAF GitHub release.
+# KUBEWAF_SOURCE=ref builds CSC_CONVERT_VERSION (or KUBEWAF_REF) and installs
+# charts/kubewaf from that tree. test/e2e/platform-envoyproxy.yaml is the Envoy
+# config applied here; it has to match the kubeWAF build under test.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -27,9 +25,24 @@ PLATFORM="$ROOT/test/e2e/platform-envoyproxy.yaml"
 
 log() { printf '== %s\n' "$*"; }
 
+# Delete the WAFPolicy while its RuleSet still exists. The validating webhook
+# rejects a finalizer update once the RuleSet is gone, and the policy then
+# stays forever. The RuleSet goes second.
+delete_batch() {
+  local name="$1"
+  log "delete $name"
+  if ! kubectl delete wafpolicy "$name" -n default --wait=true --timeout=90s; then
+    kubectl delete envoyextensionpolicy "kubewaf-p-${name}" -n default --ignore-not-found --wait=false || true
+    kubectl patch wafpolicy "$name" -n default --type=merge -p '{"metadata":{"finalizers":[]}}' || true
+    kubectl delete wafpolicy "$name" -n default --ignore-not-found --wait=true --timeout=20s || true
+  fi
+  kubectl delete ruleset "$name" -n default --ignore-not-found --wait=true --timeout=30s || true
+}
+
 die() {
   printf 'FAIL: %s\n' "$*" >&2
   kubectl get crowdseccollection,wafpolicy,ruleset,secrule -n default 2>/dev/null || true
+  kubectl describe envoypatchpolicy keep-dot-segments -n default 2>/dev/null || true
   kubectl get pods -A -o wide 2>/dev/null || true
   kubectl logs -n kubewaf-system -l app.kubernetes.io/name=kubewaf --tail=120 2>/dev/null || true
   kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=eg -c envoy --tail=40 2>/dev/null || true
@@ -113,6 +126,18 @@ helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
   --version "$EG_VERSION" --namespace envoy-gateway-system --create-namespace \
   --wait --timeout 10m
 
+log "enable EnvoyPatchPolicy"
+eg_cfg="$ROOT/bin/envoy-gateway.yaml"
+kubectl get configmap envoy-gateway-config -n envoy-gateway-system \
+  -o jsonpath='{.data.envoy-gateway\.yaml}' >"$eg_cfg"
+if ! grep -q 'enableEnvoyPatchPolicy: true' "$eg_cfg"; then
+  printf '\nextensionApis:\n  enableEnvoyPatchPolicy: true\n' >>"$eg_cfg"
+fi
+kubectl create configmap envoy-gateway-config -n envoy-gateway-system \
+  --from-file=envoy-gateway.yaml="$eg_cfg" --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart deployment/envoy-gateway -n envoy-gateway-system
+kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeout=180s
+
 QUICK="$ROOT/bin/eg-quickstart.yaml"
 curl -fsSL -o "$QUICK" "https://github.com/envoyproxy/gateway/releases/download/${EG_VERSION}/quickstart.yaml"
 grep -Eo 'image:[[:space:]]*[^[:space:]]+' "$QUICK" | awk '{print $2}' | sort -u | while read -r img; do
@@ -124,6 +149,19 @@ kubectl wait --for=condition=Available deployment/backend -n default --timeout=1
 log "platform EnvoyProxy"
 kubectl apply -f "$PLATFORM"
 kubectl patch gateway eg -n default --type merge -p '{"spec":{"infrastructure":{"parametersRef":{"group":"gateway.envoyproxy.io","kind":"EnvoyProxy","name":"platform"}}}}'
+log "keep dot segments so traversal probes reach Coraza"
+kubectl apply -f "$ROOT/test/e2e/envoy-patch.yaml"
+programmed=""
+for _ in $(seq 1 30); do
+  programmed="$(kubectl get envoypatchpolicy keep-dot-segments -n default -o jsonpath='{.status.ancestors[0].conditions[?(@.type=="Programmed")].status}' 2>/dev/null || true)"
+  log "envoy patch programmed=$programmed"
+  [[ "$programmed" == "True" ]] && break
+  sleep 2
+done
+if [[ "$programmed" != "True" ]]; then
+  kubectl describe envoypatchpolicy keep-dot-segments -n default || true
+  die "EnvoyPatchPolicy was not programmed"
+fi
 
 NODE_IP="$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${CLUSTER}-control-plane")"
 [[ -n "$NODE_IP" ]] || die "kind node has no IP"
@@ -199,14 +237,18 @@ fi
 cs_fail=""
 cs_policy=""
 cs_clean=""
-while IFS=$'\t' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_clear; do
+# Tab is IFS whitespace, so bash read would collapse the empty header and body
+# fields and drop the clear-ua flag. Split on a non-whitespace separator.
+while IFS= read -r cs_line; do
+  cs_line=${cs_line//$'\t'/$'\x1f'}
+  IFS=$'\x1f' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_clear <<<"$cs_line"
   [[ -z "${cs_file:-}" ]] && continue
   if [[ "$cs_next" != "$cs_policy" ]]; then
     if [[ -n "$cs_policy" ]]; then
       cs_clean="$(probe -H 'User-Agent: kubewaf')"
       log "crowdsec $cs_policy clean=$cs_clean"
       [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
-      kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true
+      delete_batch "$cs_policy"
     fi
     cs_policy="$cs_next"
     kubectl apply -f "$ROOT/test/e2e/policies/${cs_policy}.yaml"
@@ -222,23 +264,13 @@ while IFS=$'\t' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_cle
     done
     [[ "$cs_ready" == "true" ]] || die "$cs_policy RulesResolved or Ready was not True"
   fi
-  args=(-g -sS -o /dev/null -w '%{http_code}' --max-time 20 -H 'Host: www.example.com' -X "$cs_method")
-  if [[ "$cs_clear" == "true" ]]; then
-    args+=(-H 'User-Agent:')
-  fi
-  if [[ -n "$cs_hdrs" ]]; then
-    hdr_text="$(printf '%s' "$cs_hdrs" | base64 -d)"
-    while IFS= read -r hdr_line; do
-      [[ -n "$hdr_line" ]] && args+=(-H "$hdr_line")
-    done <<<"$hdr_text"
-  fi
-  if [[ -n "$cs_body" ]]; then
-    printf '%s' "$cs_body" | base64 -d >"$ROOT/bin/crowdsec-body"
-    args+=(--data-binary @"$ROOT/bin/crowdsec-body")
-  fi
   cs_code=""
   for _ in $(seq 1 8); do
-    cs_code="$(curl "${args[@]}" "http://${NODE_IP}:${NODEPORT}${cs_path}" || true)"
+    cs_code="$(python3 "$ROOT/test/e2e/probe.py" \
+      --connect-host "$NODE_IP" --port "$NODEPORT" \
+      --method "$cs_method" --path "$cs_path" \
+      --clear-ua "$cs_clear" \
+      --headers-b64 "$cs_hdrs" --body-b64 "$cs_body" || true)"
     [[ "$cs_code" == "403" ]] && break
     sleep 2
   done
@@ -253,7 +285,7 @@ if [[ -n "$cs_policy" ]]; then
   cs_clean="$(probe -H 'User-Agent: kubewaf')"
   log "crowdsec $cs_policy clean=$cs_clean"
   [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
-  kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true
+  delete_batch "$cs_policy"
 fi
 
 log "PASS probes=$(wc -l <"$ROOT/test/e2e/probes.tsv" | tr -d ' ') clean=${cs_clean:-000}"

@@ -22,11 +22,10 @@ kubeWAF is a dependency, not a Helm subchart. The chart needs the `CrowdSecColle
 
 | Annotation | Value |
 | --- | --- |
-| `kubewaf.io/min-version` | `0.2.0-beta.2` |
-| `kubewaf.io/min-commit` | `eac6b67a32927f9abfb248d3b57398054242c329` |
+| `kubewaf.io/min-version` | `0.3.0-beta.1` |
 | `kubewaf.io/requires-crd` | `crowdseccollections.waf.kubewaf.io` |
 
-`0.2.0-beta.2` is the kubeWAF chart version on the branch that adds the CRD ([kubeWAF #210](https://github.com/kubewaf-io/kubewaf/pull/210)). The released `0.2.0-beta.2` tag does not include it. Until that PR is released, install kubeWAF from commit `eac6b67`. After the release, set `kubewaf.io/min-version` to that version.
+Install kubeWAF `0.3.0-beta.1` or newer (`oci://ghcr.io/kubewaf-io/charts/kubewaf`). That release is the first one that serves `CrowdSecCollection`.
 
 The hub commit is `kubewaf.io/hub-commit`.
 
@@ -36,7 +35,7 @@ The hub commit is `kubewaf.io/hub-commit`.
 
 Push to `main` runs `.github/workflows/release.yml` when `charts/kubewaf-crowdsec` `version` has no `kubewaf-crowdsec-<version>` tag yet. It pushes the OCI chart, creates that tag, and opens a GitHub release whose notes are the hub SHA and the rule diff. An existing tag is skipped.
 
-`cmd/csc-convert` stays in kubeWAF. `versions.env` pins `go run github.com/kubewaf-io/kubewaf/cmd/csc-convert@<version>`. Until #210 is released that pin is the pseudo-version of `eac6b67`. The public module proxy rejects the zip because kubeWAF testdata has case-colliding filenames (`strEq.seclang` and `streq.seclang`). `hack/generate.sh` builds a file proxy from that commit and drops those unused testdata names so the same `go run` command can load it.
+`cmd/csc-convert` stays in kubeWAF. `versions.env` pins `go run github.com/kubewaf-io/kubewaf/cmd/csc-convert@v0.3.0-beta.1`.
 
 ## E2E
 
@@ -44,8 +43,8 @@ Push to `main` runs `.github/workflows/release.yml` when `charts/kubewaf-crowdse
 
 `KUBEWAF_SOURCE` in `versions.env`:
 
-- `ref` (current): build the commit behind `CSC_CONVERT_VERSION` and install `charts/kubewaf` from that tree. Set `KUBEWAF_REF` to a 40-character commit to build a different one.
-- `release`: `helm install` `KUBEWAF_CHART_OCI`. Empty `KUBEWAF_CHART_VERSION` selects the latest kubeWAF GitHub release.
+- `release` (current): `helm install` `oci://ghcr.io/kubewaf-io/charts/kubewaf` at `KUBEWAF_CHART_VERSION` (`0.3.0-beta.1`). An empty version selects the latest kubeWAF GitHub release.
+- `ref`: build `CSC_CONVERT_VERSION` and install `charts/kubewaf` from that tree. Set `KUBEWAF_REF` to a 40-character commit to build a different one.
 
 CI `workflow_dispatch` accepts `kubewaf_source`, `kubewaf_ref`, and `kubewaf_chart_version`. `test/e2e/platform-envoyproxy.yaml` is the Envoy config the test applies. It has to match the kubeWAF build under test.
 
