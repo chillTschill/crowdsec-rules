@@ -197,7 +197,11 @@ fi
 cs_fail=""
 cs_policy=""
 cs_clean=""
-while IFS=$'\t' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_clear; do
+# Tab is IFS whitespace, so bash read would collapse the empty header and body
+# fields and drop the clear-ua flag. Split on a non-whitespace separator.
+while IFS= read -r cs_line; do
+  cs_line=${cs_line//$'\t'/$'\x1f'}
+  IFS=$'\x1f' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_clear <<<"$cs_line"
   [[ -z "${cs_file:-}" ]] && continue
   if [[ "$cs_next" != "$cs_policy" ]]; then
     if [[ -n "$cs_policy" ]]; then
