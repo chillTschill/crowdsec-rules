@@ -49,27 +49,3 @@ Push to `main` runs `.github/workflows/release.yml` when `charts/kubewaf-crowdse
 
 CI `workflow_dispatch` accepts `kubewaf_source`, `kubewaf_ref`, and `kubewaf_chart_version`. `test/e2e/platform-envoyproxy.yaml` is the Envoy config the test applies. It has to match the kubeWAF build under test.
 
-## Maintainers
-
-Install the Renovate GitHub App on this repository. It updates Actions digests and the pins in `versions.env`, including `CSC_CONVERT_VERSION`.
-
-### Secrets
-
-Hub-update pull requests must be opened by a token that triggers workflows. `GITHUB_TOKEN` does not. The workflow fails immediately when neither option below is set. If both are set, the app is used.
-
-1. GitHub App, installed on this repository. Permissions: Contents read and write, Pull requests read and write.
-   - `CROWDSEC_APP_ID`: App ID
-   - `CROWDSEC_APP_PRIVATE_KEY`: PEM private key
-2. `CROWDSEC_PAT`: fine-grained personal access token for this repository with Contents read and write and Pull requests read and write. A classic `repo` token also works.
-
-### Branch protection
-
-On `main`, as a ruleset or classic branch protection:
-
-- Require a pull request before merging. Do not require approving reviews unless auto-merge should wait for one.
-- Require the status check `e2e` (CI job name). Add it after the first CI run so GitHub lists the check. If the UI shows `CI / e2e`, select that string.
-- Allow squash merges. Settings → General → Pull Requests → Allow auto-merge.
-- Block force pushes and branch deletion.
-- Do not push to `main` directly.
-
-Leave "require branches to be up to date" off, or the next scheduled run has to refresh `auto/hub-update` before auto-merge proceeds. The release workflow creates tags. Do not grant the hub-update token permission to push `main`.
