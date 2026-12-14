@@ -1,0 +1,46 @@
+{{- $root := . }}
+{{- $groups := required "groups.yaml" (fromYaml ($root.Files.Get "groups.yaml")) }}
+{{- $prefix := $groups.labelPrefix }}
+{{- $ns := $root.Values.namespace }}
+{{- if not $ns }}{{- $ns = $root.Release.Namespace }}{{- end }}
+{{- range $rs := $groups.rulesets }}
+{{- if index $root.Values.rulesets $rs.toggle }}
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: {{ $rs.name }}
+  namespace: {{ $ns }}
+  labels:
+    {{ $prefix }}ruleset: {{ $rs.family }}
+    {{- if $rs.part }}
+    {{ $prefix }}part: {{ $rs.part | quote }}
+    {{- end }}
+    {{- range $k, $v := $root.Values.labels }}
+    {{ $k }}: {{ $v | toString | quote }}
+    {{- end }}
+  annotations:
+    {{ $prefix }}summary: {{ $rs.summary | quote }}
+spec:
+  allowedNamespaces:
+    {{- toYaml $root.Values.allowedNamespaces | nindent 4 }}
+  ruleRefs:
+    {{- range $sel := $rs.selectors }}
+    - group: waf.kubewaf.io
+      kind: CrowdSecCollection
+      selector:
+        {{- if $sel.label }}
+        matchLabels:
+          {{ $prefix }}{{ $sel.label }}: "true"
+        {{- else }}
+        matchExpressions:
+          - key: {{ $sel.key }}
+            operator: {{ $sel.operator }}
+            values:
+              {{- range $value := $sel.values }}
+              - {{ $value | quote }}
+              {{- end }}
+        {{- end }}
+    {{- end }}
+---
+{{- end }}
+{{- end }}

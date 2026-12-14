@@ -1,8 +1,12 @@
 name: Release
 
-# Package charts/kubewaf-crowdsec when its version is new.
+# Package charts/kubewaf-crowdsec when that version is missing from GHCR.
+# helm push oci://host/charts writes host/charts/<chart>:<version>. A dest that
+# already ends in the chart name writes a second path and a check of the first
+# path never sees the tag, so the next push overwrites it. A git tag is not
+# the signal either.
 # Tag: kubewaf-crowdsec-<version>
-# OCI: oci://ghcr.io/<owner>/charts/kubewaf-crowdsec
+# Also refreshes the artifacthub.io tag (Artifact Hub repository metadata).
 
 permissions:
   contents: write
@@ -12,6 +16,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 concurrency:
   group: release-${{ github.ref }}
@@ -38,43 +43,104 @@ jobs:
           fi
           echo "chart=${ver}" >> "$GITHUB_OUTPUT"
           echo "helm=${HELM_VERSION}" >> "$GITHUB_OUTPUT"
-      - name: Skip an existing version
-        id: exists
-        env:
-          CHART: ${{ steps.ver.outputs.chart }}
-        run: |
-          set -euo pipefail
-          tag="kubewaf-crowdsec-${CHART}"
-          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "${tag} already exists; skipping"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
+          echo "oras=${ORAS_VERSION}" >> "$GITHUB_OUTPUT"
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        if: steps.exists.outputs.exists == 'false'
         with:
           version: ${{ steps.ver.outputs.helm }}
-      - name: Publish the chart and the GitHub release
-        if: steps.exists.outputs.exists == 'false'
+      - name: Install oras
+        env:
+          ORAS_VERSION: ${{ steps.ver.outputs.oras }}
+        run: |
+          set -euo pipefail
+          ver="${ORAS_VERSION#v}"
+          curl -fsSL -o "$RUNNER_TEMP/oras.tgz" \
+            "https://github.com/oras-project/oras/releases/download/${ORAS_VERSION}/oras_${ver}_linux_amd64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/oras.tgz" -C "$RUNNER_TEMP" oras
+          sudo mv "$RUNNER_TEMP/oras" /usr/local/bin/oras
+          oras version
+      - name: Publish the chart, Artifact Hub metadata, and the GitHub release
         env:
           CHART: ${{ steps.ver.outputs.chart }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
           tag="kubewaf-crowdsec-${CHART}"
-          dest="oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
-          mkdir -p "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/existing"
-          if helm pull "${dest}/kubewaf-crowdsec" --version "$CHART" --destination "$RUNNER_TEMP/existing" >/dev/null 2>&1; then
-            echo "OCI chart ${CHART} is already published"
-          else
-            helm package charts/kubewaf-crowdsec --destination "$RUNNER_TEMP/pkg"
-            echo "$GH_TOKEN" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-            helm push "$RUNNER_TEMP/pkg/kubewaf-crowdsec-${CHART}.tgz" "$dest"
+          # helm push oci://host/charts appends the chart name, so the version
+          # tag is host/charts/kubewaf-crowdsec:<version>. Passing a dest that
+          # already ends in the chart name writes one path deeper, and a check
+          # of the shorter name never sees it.
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
+          image="${repo}/kubewaf-crowdsec"
+          dest="oci://${repo}"
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          echo "$GH_TOKEN" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+          explain_denied() {
+            echo "::error::GHCR denied write_package on ${image}. The package is linked to kubewaf-io/kubewaf, so this repository's GITHUB_TOKEN cannot push. In the package settings, under Manage Actions access, add kubewaf-io/crowdsec-rules with role Write: https://github.com/orgs/kubewaf-io/packages/container/package/charts%2Fkubewaf-crowdsec/settings"
+          }
+
+          mkdir -p "$RUNNER_TEMP/pkg"
+          chart_name="$(awk '/^name:/ { print $2; exit }' charts/kubewaf-crowdsec/Chart.yaml)"
+          # Same reference helm push "$dest" writes.
+          pushed="${repo}/${chart_name}"
+          helm_lookup="$(mktemp)"
+          oras_lookup="$(mktemp)"
+          helm_ok=false
+          oras_ok=false
+          if helm show chart "oci://${pushed}" --version "$CHART" >"$helm_lookup" 2>&1; then
+            helm_ok=true
           fi
-          ./hack/release-notes.sh > "$RUNNER_TEMP/notes.md"
-          gh release create "$tag" \
-            --title "kubewaf-crowdsec ${CHART}" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            --target "$GITHUB_SHA"
-          echo "published ${dest}/kubewaf-crowdsec:${CHART} tag ${tag}"
+          if oras manifest fetch "${pushed}:${CHART}" --descriptor >"$oras_lookup" 2>&1; then
+            oras_ok=true
+          fi
+          if [[ "$helm_ok" == true || "$oras_ok" == true ]]; then
+            echo "OCI chart ${CHART} already exists at oci://${pushed}; not pushing"
+            if [[ "$helm_ok" == true ]]; then
+              grep -E '^(Pulled:|Digest:)' "$helm_lookup" | tee -a "$GITHUB_STEP_SUMMARY" || true
+            else
+              tee -a "$GITHUB_STEP_SUMMARY" <"$oras_lookup"
+            fi
+          elif grep -Eqi 'not found|404|manifest unknown|NAME_UNKNOWN' "$helm_lookup" \
+            && grep -Eqi 'not found|404|manifest unknown|NAME_UNKNOWN' "$oras_lookup"; then
+            helm package charts/kubewaf-crowdsec --destination "$RUNNER_TEMP/pkg"
+            if ! push_out="$(helm push "$RUNNER_TEMP/pkg/kubewaf-crowdsec-${CHART}.tgz" "$dest" 2>&1)"; then
+              printf '%s\n' "$push_out"
+              explain_denied
+              exit 1
+            fi
+            printf '%s\n' "$push_out"
+            printf '%s\n' "$push_out" | awk '/^Digest:/{print}' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "helm show chart:" >&2
+            cat "$helm_lookup" >&2
+            echo "oras manifest fetch:" >&2
+            cat "$oras_lookup" >&2
+            echo "refusing to push ${CHART}: could not tell whether oci://${pushed}:${CHART} exists" >&2
+            exit 1
+          fi
+
+          # Same shape as ghcr.io/kubewaf-io/charts/kubewaf:artifacthub.io:
+          # empty config of type application/vnd.cncf.artifacthub.config.v1+yaml
+          # and one repository-metadata layer.
+          : > "$RUNNER_TEMP/empty"
+          if ! ah_out="$(oras push \
+            "${image}:artifacthub.io" \
+            --config "$RUNNER_TEMP/empty:application/vnd.cncf.artifacthub.config.v1+yaml" \
+            "charts/kubewaf-crowdsec/artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml" 2>&1)"; then
+            printf '%s\n' "$ah_out"
+            explain_denied
+            exit 1
+          fi
+          printf '%s\n' "$ah_out"
+          printf '%s\n' "$ah_out" | awk '/^Digest:/{print "artifacthub.io " $0}' | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "GitHub release ${tag} already exists"
+          else
+            ./hack/release-notes.sh > "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" \
+              --title "kubewaf-crowdsec ${CHART}" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              --target "$GITHUB_SHA"
+          fi
+          echo "published ${dest}:${CHART} tag ${tag} and ${image}:artifacthub.io"
