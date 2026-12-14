@@ -13,7 +13,7 @@ spec:
   type: JSONPatch
   jsonPatches:
     - type: type.googleapis.com/envoy.config.listener.v3.Listener
-      name: http-80
+      name: default/eg/http
       operation:
         op: add
         path: /default_filter_chain/filters/0/typed_config/normalize_path

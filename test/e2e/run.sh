@@ -137,9 +137,16 @@ kubectl apply -f "$PLATFORM"
 kubectl patch gateway eg -n default --type merge -p '{"spec":{"infrastructure":{"parametersRef":{"group":"gateway.envoyproxy.io","kind":"EnvoyProxy","name":"platform"}}}}'
 log "keep dot segments so traversal probes reach Coraza"
 kubectl apply -f "$ROOT/test/e2e/envoy-patch.yaml"
-if ! kubectl wait --for=condition=Accepted envoypatchpolicy/keep-dot-segments -n default --timeout=90s; then
+programmed=""
+for _ in $(seq 1 30); do
+  programmed="$(kubectl get envoypatchpolicy keep-dot-segments -n default -o jsonpath='{.status.ancestors[0].conditions[?(@.type=="Programmed")].status}' 2>/dev/null || true)"
+  log "envoy patch programmed=$programmed"
+  [[ "$programmed" == "True" ]] && break
+  sleep 2
+done
+if [[ "$programmed" != "True" ]]; then
   kubectl describe envoypatchpolicy keep-dot-segments -n default || true
-  die "EnvoyPatchPolicy was not accepted"
+  die "EnvoyPatchPolicy was not programmed"
 fi
 
 NODE_IP="$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${CLUSTER}-control-plane")"
