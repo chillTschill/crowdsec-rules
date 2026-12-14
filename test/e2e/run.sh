@@ -25,6 +25,20 @@ PLATFORM="$ROOT/test/e2e/platform-envoyproxy.yaml"
 
 log() { printf '== %s\n' "$*"; }
 
+# Delete the WAFPolicy while its RuleSet still exists. The validating webhook
+# rejects a finalizer update once the RuleSet is gone, and the policy then
+# stays forever. The RuleSet goes second.
+delete_batch() {
+  local name="$1"
+  log "delete $name"
+  if ! kubectl delete wafpolicy "$name" -n default --wait=true --timeout=90s; then
+    kubectl delete envoyextensionpolicy "kubewaf-p-${name}" -n default --ignore-not-found --wait=false || true
+    kubectl patch wafpolicy "$name" -n default --type=merge -p '{"metadata":{"finalizers":[]}}' || true
+    kubectl delete wafpolicy "$name" -n default --ignore-not-found --wait=true --timeout=20s || true
+  fi
+  kubectl delete ruleset "$name" -n default --ignore-not-found --wait=true --timeout=30s || true
+}
+
 die() {
   printf 'FAIL: %s\n' "$*" >&2
   kubectl get crowdseccollection,wafpolicy,ruleset,secrule -n default 2>/dev/null || true
@@ -234,9 +248,7 @@ while IFS= read -r cs_line; do
       cs_clean="$(probe -H 'User-Agent: kubewaf')"
       log "crowdsec $cs_policy clean=$cs_clean"
       [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
-      log "delete $cs_policy"
-      kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true --timeout=60s \
-        || kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=false --force --grace-period=0 || true
+      delete_batch "$cs_policy"
     fi
     cs_policy="$cs_next"
     kubectl apply -f "$ROOT/test/e2e/policies/${cs_policy}.yaml"
@@ -273,9 +285,7 @@ if [[ -n "$cs_policy" ]]; then
   cs_clean="$(probe -H 'User-Agent: kubewaf')"
   log "crowdsec $cs_policy clean=$cs_clean"
   [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
-  log "delete $cs_policy"
-  kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true --timeout=60s \
-    || kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=false --force --grace-period=0 || true
+  delete_batch "$cs_policy"
 fi
 
 log "PASS probes=$(wc -l <"$ROOT/test/e2e/probes.tsv" | tr -d ' ') clean=${cs_clean:-000}"

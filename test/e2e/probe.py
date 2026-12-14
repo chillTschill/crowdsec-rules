@@ -12,6 +12,18 @@ import http.client
 import sys
 
 
+class RawHTTPConnection(http.client.HTTPConnection):
+    """Send the request line as raw bytes.
+
+    HTTPConnection encodes the request line as ASCII. One hub probe
+    (CVE-2023-3519) puts non-ASCII bytes in the query string, and that
+    encode raises before anything is sent.
+    """
+
+    def _encode_request(self, request: str) -> bytes:
+        return request.encode("latin-1")
+
+
 def multipart_body(body: bytes) -> bytes:
     """CRLF line endings, and a blank line before part content.
 
@@ -69,8 +81,12 @@ def main() -> None:
         ua = "kubewaf"
 
     try:
-        conn = http.client.HTTPConnection(args.connect_host, args.port, timeout=20)
-        path = args.path if args.path.startswith("/") else "/" + args.path
+        conn = RawHTTPConnection(args.connect_host, args.port, timeout=20)
+        # argv keeps non-UTF-8 bytes as surrogates. latin-1 on the request
+        # line puts those same bytes on the wire.
+        path = args.path.encode("utf-8", "surrogateescape").decode("latin-1")
+        if not path.startswith("/"):
+            path = "/" + path
         conn.putrequest(args.method, path, skip_host=True, skip_accept_encoding=True)
         conn.putheader("Host", args.http_host)
         if not clear and ua:
@@ -88,7 +104,8 @@ def main() -> None:
         conn.endheaders(body)
         status = conn.getresponse().status
         conn.close()
-    except OSError:
+    except OSError as exc:
+        print(f"probe: {type(exc).__name__}: {exc}", file=sys.stderr)
         status = 0
     print(f"{status:03d}" if status else "000")
 
@@ -96,6 +113,7 @@ def main() -> None:
 if __name__ == "__main__":
     try:
         main()
-    except Exception:
+    except Exception as exc:
+        print(f"probe: {type(exc).__name__}: {exc}", file=sys.stderr)
         print("000")
         sys.exit(0)
