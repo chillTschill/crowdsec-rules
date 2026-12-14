@@ -33,6 +33,11 @@ def main() -> None:
             name, value = line.split(":", 1)
             extra.append((name.strip(), value.strip()))
     body = base64.b64decode(args.body_b64) if args.body_b64 else None
+    ctype = next((value for name, value in extra if name.lower() == "content-type"), "")
+    # Hub raw bodies are stored with LF. Coraza's multipart parser only ends a
+    # MIME header on CRLF, so an LF-only body is rejected as 400 before the rule.
+    if body is not None and ctype.lower().startswith("multipart/") and b"\r\n" not in body:
+        body = body.replace(b"\n", b"\r\n")
     clear = args.clear_ua == "true"
     ua = ""
     for name, value in extra:
