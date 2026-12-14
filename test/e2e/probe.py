@@ -9,6 +9,7 @@ experimental-no-user-agent rule never matches.
 import argparse
 import base64
 import http.client
+import re
 import sys
 
 
@@ -31,12 +32,13 @@ def http_target(path: str) -> str:
     return text if text.startswith("/") else "/" + text
 
 
-def multipart_body(body: bytes) -> bytes:
-    """CRLF line endings, and a blank line before part content.
+def multipart_body(body: bytes, ctype: str) -> bytes:
+    """CRLF line endings, a blank line before part content, and a closing boundary.
 
-    Hub bodies are stored with LF. One Telerik part also omits the blank line
-    between Content-Type and <DLL_CONTENT>, which Coraza reads as a header and
-    answers 400 before the vpatch rule runs.
+    Hub bodies are stored with LF. One Telerik part omits the blank line
+    between Content-Type and <DLL_CONTENT>, which Coraza reads as a header.
+    CVE-2023-47218 ends on --boundary- instead of --boundary--, so the parser
+    hits EOF and rule 200003 answers 400 before the vpatch rule runs.
     """
     if b"\r\n" not in body:
         body = body.replace(b"\n", b"\r\n")
@@ -52,7 +54,21 @@ def multipart_body(body: bytes) -> bytes:
         ):
             out.append(b"")
         out.append(line)
-    return b"\r\n".join(out)
+    body = b"\r\n".join(out)
+    match = re.search(r'boundary="?([^";\s]+)"?', ctype, re.IGNORECASE)
+    if not match:
+        return body
+    boundary = match.group(1).encode("ascii")
+    close = b"--" + boundary + b"--"
+    if close in body:
+        return body
+    prefix = b"--" + boundary
+    stripped = body.rstrip(b"\r\n")
+    nl = stripped.rfind(b"\r\n")
+    last = stripped[nl + 2 :] if nl >= 0 else stripped
+    if last.startswith(prefix):
+        stripped = stripped[:nl] if nl >= 0 else b""
+    return stripped + b"\r\n" + close + b"\r\n"
 
 
 def main() -> None:
@@ -78,7 +94,7 @@ def main() -> None:
     body = base64.b64decode(args.body_b64) if args.body_b64 else None
     ctype = next((value for name, value in extra if name.lower() == "content-type"), "")
     if body is not None and ctype.lower().startswith("multipart/"):
-        body = multipart_body(body)
+        body = multipart_body(body, ctype)
     clear = args.clear_ua == "true"
     ua = ""
     for name, value in extra:
