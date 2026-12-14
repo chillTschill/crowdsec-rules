@@ -13,3 +13,12 @@ include: []
 
 # -- Extra DNS names to leave out.
 exclude: []
+
+# -- Curated RuleSets. True installs that group. A WAFPolicy names one RuleSet.
+rulesets:
+  # -- Virtual-patching collections, in name order, split into parts that fit one WAFPolicy.
+  vpatch: true
+  # -- WordPress collections.
+  wordpress: true
+  # -- SQLi, XSS, path traversal, and command or code execution.
+  genericAttacks: true

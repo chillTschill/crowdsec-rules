@@ -22,7 +22,7 @@ export HUB_SHA="$new"
 "$ROOT/hack/generate.sh"
 
 changed=0
-if [[ -n "$(git status --porcelain -- charts/kubewaf-crowdsec/files test/e2e/probes.tsv test/e2e/policies)" ]]; then
+if [[ -n "$(git status --porcelain -- charts/kubewaf-crowdsec/files charts/kubewaf-crowdsec/groups.yaml test/e2e/probes.tsv test/e2e/policies)" ]]; then
   changed=1
 fi
 skip_old="$(git show HEAD:charts/kubewaf-crowdsec/skip.txt | tail -n +2)"

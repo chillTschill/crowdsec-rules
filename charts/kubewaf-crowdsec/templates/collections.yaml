@@ -1,4 +1,7 @@
 {{- $root := . }}
+{{- $groups := required "groups.yaml" (fromYaml ($root.Files.Get "groups.yaml")) }}
+{{- $membership := $groups.collections | default dict }}
+{{- $prefix := $groups.labelPrefix }}
 {{- $skip := dict }}
 {{- range $line := splitList "\n" ($root.Files.Get "skip.txt") }}
 {{- $line = trim $line }}
@@ -20,6 +23,11 @@
 {{- if not $ns }}{{- $ns = $root.Release.Namespace }}{{- end }}
 {{- $_ := set $obj.metadata "namespace" $ns }}
 {{- $labels := $obj.metadata.labels | default dict }}
+{{- if eq $obj.kind "CrowdSecCollection" }}
+{{- range $tag := index $membership $name }}
+{{- $_ := set $labels (printf "%s%s" $prefix $tag) "true" }}
+{{- end }}
+{{- end }}
 {{- range $k, $v := $root.Values.labels }}
 {{- $_ := set $labels $k (toString $v) }}
 {{- end }}

@@ -7,7 +7,7 @@ HELM_DOCS := bin/helm-docs
 HELM_DOCS_NUM := $(patsubst v%,%,$(HELM_DOCS_VERSION))
 
 .PHONY: crowdsec-chart
-crowdsec-chart: ## Regenerate chart files, skip.txt, and e2e probes from HUB_SHA.
+crowdsec-chart: ## Regenerate chart files, groups.yaml, skip.txt, and e2e probes from HUB_SHA.
 	./hack/generate.sh
 
 .PHONY: check
@@ -24,8 +24,9 @@ helm-docs: $(HELM_DOCS) ## Render charts/kubewaf-crowdsec/README.md.
 	$(HELM_DOCS) --chart-search-root ./charts
 
 .PHONY: helm-lint
-helm-lint: ## helm lint the chart.
+helm-lint: ## helm lint the chart and check curated RuleSets.
 	helm lint charts/kubewaf-crowdsec
+	python3 hack/check-rulesets.py
 
 .PHONY: e2e
 e2e: ## Kind e2e. Installs kubeWAF per KUBEWAF_SOURCE, then probes the chart.
