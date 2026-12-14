@@ -28,6 +28,7 @@ log() { printf '== %s\n' "$*"; }
 die() {
   printf 'FAIL: %s\n' "$*" >&2
   kubectl get crowdseccollection,wafpolicy,ruleset,secrule -n default 2>/dev/null || true
+  kubectl describe envoypatchpolicy keep-dot-segments -n default 2>/dev/null || true
   kubectl get pods -A -o wide 2>/dev/null || true
   kubectl logs -n kubewaf-system -l app.kubernetes.io/name=kubewaf --tail=120 2>/dev/null || true
   kubectl logs -n envoy-gateway-system -l gateway.envoyproxy.io/owning-gateway-name=eg -c envoy --tail=40 2>/dev/null || true
@@ -111,6 +112,18 @@ helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
   --version "$EG_VERSION" --namespace envoy-gateway-system --create-namespace \
   --wait --timeout 10m
 
+log "enable EnvoyPatchPolicy"
+eg_cfg="$ROOT/bin/envoy-gateway.yaml"
+kubectl get configmap envoy-gateway-config -n envoy-gateway-system \
+  -o jsonpath='{.data.envoy-gateway\.yaml}' >"$eg_cfg"
+if ! grep -q 'enableEnvoyPatchPolicy: true' "$eg_cfg"; then
+  printf '\nextensionApis:\n  enableEnvoyPatchPolicy: true\n' >>"$eg_cfg"
+fi
+kubectl create configmap envoy-gateway-config -n envoy-gateway-system \
+  --from-file=envoy-gateway.yaml="$eg_cfg" --dry-run=client -o yaml | kubectl apply -f -
+kubectl rollout restart deployment/envoy-gateway -n envoy-gateway-system
+kubectl rollout status deployment/envoy-gateway -n envoy-gateway-system --timeout=180s
+
 QUICK="$ROOT/bin/eg-quickstart.yaml"
 curl -fsSL -o "$QUICK" "https://github.com/envoyproxy/gateway/releases/download/${EG_VERSION}/quickstart.yaml"
 grep -Eo 'image:[[:space:]]*[^[:space:]]+' "$QUICK" | awk '{print $2}' | sort -u | while read -r img; do
@@ -122,6 +135,12 @@ kubectl wait --for=condition=Available deployment/backend -n default --timeout=1
 log "platform EnvoyProxy"
 kubectl apply -f "$PLATFORM"
 kubectl patch gateway eg -n default --type merge -p '{"spec":{"infrastructure":{"parametersRef":{"group":"gateway.envoyproxy.io","kind":"EnvoyProxy","name":"platform"}}}}'
+log "keep dot segments so traversal probes reach Coraza"
+kubectl apply -f "$ROOT/test/e2e/envoy-patch.yaml"
+if ! kubectl wait --for=condition=Accepted envoypatchpolicy/keep-dot-segments -n default --timeout=90s; then
+  kubectl describe envoypatchpolicy keep-dot-segments -n default || true
+  die "EnvoyPatchPolicy was not accepted"
+fi
 
 NODE_IP="$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "${CLUSTER}-control-plane")"
 [[ -n "$NODE_IP" ]] || die "kind node has no IP"
