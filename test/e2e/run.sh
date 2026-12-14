@@ -5,13 +5,11 @@
 # (60 collections). A matching request must be 403. GET / must be 200 while
 # that policy is attached.
 #
-# KUBEWAF_SOURCE=ref builds the commit selected by CSC_CONVERT_VERSION
-# (or KUBEWAF_REF) and installs charts/kubewaf from that tree.
-# KUBEWAF_SOURCE=release installs KUBEWAF_CHART_OCI. An empty
-# KUBEWAF_CHART_VERSION uses the latest kubeWAF GitHub release.
-# CrowdSecCollection is unreleased, so versions.env keeps source=ref until
-# kubewaf-io/kubewaf#210 is released. test/e2e/platform-envoyproxy.yaml is the
-# Envoy config applied here; it has to match that kubeWAF build.
+# KUBEWAF_SOURCE=release installs KUBEWAF_CHART_OCI at KUBEWAF_CHART_VERSION.
+# An empty version uses the latest kubeWAF GitHub release.
+# KUBEWAF_SOURCE=ref builds CSC_CONVERT_VERSION (or KUBEWAF_REF) and installs
+# charts/kubewaf from that tree. test/e2e/platform-envoyproxy.yaml is the Envoy
+# config applied here; it has to match the kubeWAF build under test.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
