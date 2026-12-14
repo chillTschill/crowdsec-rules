@@ -75,11 +75,15 @@ def main() -> None:
         conn.putheader("Host", args.http_host)
         if not clear and ua:
             conn.putheader("User-Agent", ua)
+        # Content-Length in the hub raw is for the stored bytes. Multipart
+        # normalization can change the length; a short length desynchronizes
+        # the connection and later reads fail.
+        skip = {"host", "user-agent", "content-length", "transfer-encoding", "connection"}
         for name, value in extra:
-            if name.lower() in ("host", "user-agent"):
+            if name.lower() in skip:
                 continue
             conn.putheader(name, value)
-        if body is not None and not any(name.lower() == "content-length" for name, _ in extra):
+        if body is not None:
             conn.putheader("Content-Length", str(len(body)))
         conn.endheaders(body)
         status = conn.getresponse().status
