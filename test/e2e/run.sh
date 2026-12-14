@@ -3,7 +3,8 @@
 # Installs Envoy Gateway and kubeWAF, installs this chart, and probes every
 # row in probes.tsv. Each batch is its own RuleSet and Blocking WAFPolicy
 # (60 collections). A matching request must be 403. GET / must be 200 while
-# that policy is attached.
+# that policy is attached. Before the probes, one curated RuleSet must resolve
+# on Gateway eg.
 #
 # KUBEWAF_SOURCE=ref builds the commit selected by CSC_CONVERT_VERSION
 # (or KUBEWAF_REF) and installs charts/kubewaf from that tree.
@@ -195,6 +196,42 @@ if ! kubectl wait --for=condition=Ready crowdseccollection --all -n default --ti
   kubectl get crowdseccollection -n default --no-headers || true
   die "a CrowdSecCollection was not Ready"
 fi
+
+log "curated rulesets"
+vp_n="$(kubectl get ruleset -n default -l 'crowdsec-rules.kubewaf.io/ruleset=vpatch' --no-headers | wc -l | tr -d ' ')"
+wp_n="$(kubectl get ruleset -n default -l 'crowdsec-rules.kubewaf.io/ruleset=wordpress' --no-headers | wc -l | tr -d ' ')"
+ga_name="$(kubectl get ruleset -n default -l 'crowdsec-rules.kubewaf.io/ruleset=generic-attacks' -o jsonpath='{.items[0].metadata.name}')"
+[[ "$vp_n" -ge 1 && "$wp_n" -ge 1 && -n "$ga_name" ]] || die "curated RuleSets were not installed (vpatch=$vp_n wordpress=$wp_n generic=$ga_name)"
+cat >"$ROOT/bin/ruleset-policy.yaml" <<EOF
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
+metadata:
+  name: crowdsec-ruleset-check
+  namespace: default
+spec:
+  mode: Blocking
+  ruleSetRefs:
+  - group: waf.kubewaf.io
+    kind: RuleSet
+    name: ${ga_name}
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: eg
+EOF
+kubectl apply -f "$ROOT/bin/ruleset-policy.yaml"
+ga_ready=false
+for _ in $(seq 1 60); do
+  line="$(kubectl get wafpolicy crowdsec-ruleset-check -n default -o jsonpath='{range .status.conditions[*]}{.type}={.status}/{.reason} {.message}{" | "}{end}' 2>/dev/null || true)"
+  log "ruleset-check $ga_name $line"
+  if [[ "$line" == *"RulesResolved=True/"* && " $line" == *" Ready=True/"* ]]; then
+    ga_ready=true
+    break
+  fi
+  sleep 5
+done
+[[ "$ga_ready" == "true" ]] || die "crowdsec-ruleset-check RulesResolved or Ready was not True"
+kubectl delete wafpolicy crowdsec-ruleset-check -n default --wait=true
 
 cs_fail=""
 cs_policy=""

@@ -12,13 +12,13 @@ kubeWAF must already be installed. This chart does not install the operator or t
 helm install kubewaf-crowdsec oci://ghcr.io/kubewaf-io/charts/kubewaf-crowdsec --version 0.1.0
 ```
 
-Point a `RuleSet` at the collections you want, and a `WAFPolicy` at that `RuleSet`. A policy expands at most 128 objects. `skip.txt` leaves out rules that do not admit.
+The chart installs curated `RuleSet` objects. Point a `WAFPolicy` at one of them. A policy expands at most 128 objects, so virtual patching is more than one `RuleSet`. `skip.txt` leaves out rules that do not admit.
 
-`make crowdsec-chart` regenerates `charts/kubewaf-crowdsec/files`, `skip.txt`, and the e2e probes from the hub commit in `versions.env`.
+`make crowdsec-chart` regenerates `charts/kubewaf-crowdsec/files`, `groups.yaml`, `skip.txt`, and the e2e probes from the hub commit in `versions.env`.
 
 ## Compatibility
 
-kubeWAF is a dependency, not a Helm subchart. The chart needs the `CrowdSecCollection` CRD `crowdseccollections.waf.kubewaf.io`.
+kubeWAF is a dependency, not a Helm subchart. The chart needs the `CrowdSecCollection` CRD `crowdseccollections.waf.kubewaf.io` and the `RuleSet` CRD `rulesets.waf.kubewaf.io`.
 
 | Annotation | Value |
 | --- | --- |

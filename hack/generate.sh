@@ -92,6 +92,8 @@ if n1 != 1 or n2 != 1:
 file.write_text(text)
 PY
 
+python3 "$ROOT/hack/rulesets.py"
+
 probes="$(wc -l <"$ROOT/test/e2e/probes.tsv" | tr -d ' ')"
 rules_n="$(find "$files" -name '*.yaml' | wc -l | tr -d ' ')"
 printf 'generated %s rule files, %s probes\n' "$rules_n" "$probes"
