@@ -1,6 +1,15 @@
 apiVersion: waf.kubewaf.io/v1alpha1
 kind: CrowdSecCollection
 metadata:
+  annotations:
+    crowdsec.kubewaf.io/label: Git Configuration - Exposure
+  labels:
+    crowdsec.kubewaf.io/attack: T1595
+    crowdsec.kubewaf.io/behavior: http_scan
+    crowdsec.kubewaf.io/confidence: "3"
+    crowdsec.kubewaf.io/service: http
+    crowdsec.kubewaf.io/spoofable: "0"
+    crowdsec.kubewaf.io/type: scan
   name: crowdsecurity-vpatch-git-config
 spec:
   allowedNamespaces:

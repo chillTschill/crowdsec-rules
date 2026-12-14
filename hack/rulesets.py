@@ -34,6 +34,8 @@ MIN_FAMILY = 8
 
 # SQLi, XSS, path traversal / file inclusion, command injection, code injection.
 GENERIC_CWES = {89, 79, 80, 22, 23, 24, 73, 98, 77, 78, 94, 917}
+CWE_LABELS = [f"CWE-{number}" for number in sorted(GENERIC_CWES)]
+UPSTREAM = "crowdsec.kubewaf.io/"
 
 WORDPRESS = re.compile(r"wordpress|\bwp[- ]", re.IGNORECASE)
 CWE_RE = re.compile(r"(?i)^cwe\.?(?:cwe-)?(\d+)$")
@@ -85,13 +87,46 @@ def load_rows() -> list[dict]:
                 if isinstance(labels, dict):
                     texts.append(labels.get("label") or "")
                     cwes |= parse_cwes(labels.get("classification"))
-            rows.append({"name": name, "text": "\n".join(texts), "cwes": cwes})
+            meta = (doc.get("metadata") or {}).get("labels") or {}
+            rows.append(
+                {
+                    "name": name,
+                    "text": "\n".join(texts),
+                    "cwes": cwes,
+                    "cwe_label": meta.get(UPSTREAM + "cwe") or "",
+                }
+            )
     return rows
 
 
 def chunks(names: list[str]) -> list[list[str]]:
     ordered = sorted(names)
     return [ordered[i : i + MAX_COLLECTIONS] for i in range(0, len(ordered), MAX_COLLECTIONS)]
+
+
+def selectors_for(family: str, label: str, rows: list[dict]) -> tuple[list[dict], list[str]]:
+    """Return RuleSet selectors and the names that still need a chart label.
+
+    A single crowdsec.kubewaf.io/cwe value can select generic attacks. csc-convert
+    omits that label when a collection has more than one CWE, or when the hub
+    prefix is not cwe. Those names keep the chart label. The two selectors are
+    disjoint, so a policy does not include the same collection twice.
+    """
+    if family != "generic-attacks":
+        return [{"label": label}], [row["name"] for row in rows]
+    wanted = set(CWE_LABELS)
+    direct = [row["name"] for row in rows if row["cwe_label"] in wanted]
+    rest = [row["name"] for row in rows if row["cwe_label"] not in wanted]
+    selectors: list[dict] = []
+    if direct:
+        selectors.append(
+            {"key": UPSTREAM + "cwe", "operator": "In", "values": list(CWE_LABELS)}
+        )
+    if rest:
+        selectors.append({"label": label})
+    if not selectors:
+        die(f"{family} produced no selector")
+    return selectors, rest
 
 
 def yquote(value: str) -> str:
@@ -149,23 +184,25 @@ def build() -> dict:
                     f"{title}, part {index} of {nparts} "
                     f"({len(part)} collections, {part[0]} to {part[-1]})."
                 )
+            selectors, tagged = selectors_for(family, label, [by_name[member] for member in part])
             item = {
                 "name": name,
                 "toggle": toggle,
                 "family": family,
-                "label": label,
                 "count": len(part),
                 "summary": summary,
+                "selectors": selectors,
             }
             if nparts > 1:
                 item["part"] = index
                 item["parts"] = nparts
             if not 1 <= item["count"] <= MAX_COLLECTIONS:
                 die(f"{name} has {item['count']} collections")
+            # The RuleSet is one expanded object. Selectors are not.
             if 1 + item["count"] > 128:
                 die(f"{name} exceeds the 128 object expansion cap")
             rulesets.append(item)
-            for member in part:
+            for member in tagged:
                 if member not in by_name:
                     die(f"{member} is not an installed collection")
                 membership.setdefault(member, []).append(label)
@@ -192,12 +229,21 @@ def render_text(data: dict) -> str:
         lines.append(f"  - name: {item['name']}")
         lines.append(f"    toggle: {item['toggle']}")
         lines.append(f"    family: {item['family']}")
-        lines.append(f"    label: {item['label']}")
         lines.append(f"    count: {item['count']}")
         if "part" in item:
             lines.append(f"    part: {item['part']}")
             lines.append(f"    parts: {item['parts']}")
         lines.append(f"    summary: {yquote(item['summary'])}")
+        lines.append("    selectors:")
+        for selector in item["selectors"]:
+            if "label" in selector:
+                lines.append(f"      - label: {selector['label']}")
+                continue
+            lines.append(f"      - key: {selector['key']}")
+            lines.append(f"        operator: {selector['operator']}")
+            lines.append("        values:")
+            for value in selector["values"]:
+                lines.append(f"          - {value}")
     lines.append("collections:")
     for name, tags in data["collections"].items():
         lines.append(f"  {name}:")

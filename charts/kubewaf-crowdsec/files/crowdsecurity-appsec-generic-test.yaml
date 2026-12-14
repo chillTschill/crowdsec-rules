@@ -1,6 +1,15 @@
 apiVersion: waf.kubewaf.io/v1alpha1
 kind: CrowdSecCollection
 metadata:
+  annotations:
+    crowdsec.kubewaf.io/label: AppSec Generic Test
+  labels:
+    crowdsec.kubewaf.io/attack: T1190
+    crowdsec.kubewaf.io/behavior: http_test
+    crowdsec.kubewaf.io/confidence: "0"
+    crowdsec.kubewaf.io/service: http
+    crowdsec.kubewaf.io/spoofable: "3"
+    crowdsec.kubewaf.io/type: test
   name: crowdsecurity-appsec-generic-test
 spec:
   allowedNamespaces:

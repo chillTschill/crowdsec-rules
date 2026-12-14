@@ -1,8 +1,10 @@
 name: Release
 
-# Package charts/kubewaf-crowdsec when that chart version is missing from GHCR.
-# The git tag and GitHub release are not the signal: a tag can exist while
-# oci://ghcr.io/<owner>/charts/kubewaf-crowdsec:<version> was never pushed.
+# Package charts/kubewaf-crowdsec when that version is missing from GHCR.
+# helm push oci://host/charts writes host/charts/<chart>:<version>. A dest that
+# already ends in the chart name writes a second path and a check of the first
+# path never sees the tag, so the next push overwrites it. A git tag is not
+# the signal either.
 # Tag: kubewaf-crowdsec-<version>
 # Also refreshes the artifacthub.io tag (Artifact Hub repository metadata).
 
@@ -63,8 +65,13 @@ jobs:
         run: |
           set -euo pipefail
           tag="kubewaf-crowdsec-${CHART}"
-          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts/kubewaf-crowdsec"
-          dest="oci://${image}"
+          # helm push oci://host/charts appends the chart name, so the version
+          # tag is host/charts/kubewaf-crowdsec:<version>. Passing a dest that
+          # already ends in the chart name writes one path deeper, and a check
+          # of the shorter name never sees it.
+          repo="ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
+          image="${repo}/kubewaf-crowdsec"
+          dest="oci://${repo}"
           echo "$GH_TOKEN" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
           echo "$GH_TOKEN" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
 
@@ -72,14 +79,29 @@ jobs:
             echo "::error::GHCR denied write_package on ${image}. The package is linked to kubewaf-io/kubewaf, so this repository's GITHUB_TOKEN cannot push. In the package settings, under Manage Actions access, add kubewaf-io/crowdsec-rules with role Write: https://github.com/orgs/kubewaf-io/packages/container/package/charts%2Fkubewaf-crowdsec/settings"
           }
 
-          mkdir -p "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/existing"
-          # Chart skip follows the registry only. A git tag is not proof the
-          # OCI version was pushed.
-          if helm pull "$dest" --version "$CHART" --destination "$RUNNER_TEMP/existing" >/dev/null 2>&1 \
-            && oras manifest fetch "${image}:${CHART}" >/dev/null 2>&1; then
-            echo "OCI chart ${CHART} is already published"
-            oras manifest fetch "${image}:${CHART}" --descriptor | tee -a "$GITHUB_STEP_SUMMARY"
-          else
+          mkdir -p "$RUNNER_TEMP/pkg"
+          chart_name="$(awk '/^name:/ { print $2; exit }' charts/kubewaf-crowdsec/Chart.yaml)"
+          # Same reference helm push "$dest" writes.
+          pushed="${repo}/${chart_name}"
+          helm_lookup="$(mktemp)"
+          oras_lookup="$(mktemp)"
+          helm_ok=false
+          oras_ok=false
+          if helm show chart "oci://${pushed}" --version "$CHART" >"$helm_lookup" 2>&1; then
+            helm_ok=true
+          fi
+          if oras manifest fetch "${pushed}:${CHART}" --descriptor >"$oras_lookup" 2>&1; then
+            oras_ok=true
+          fi
+          if [[ "$helm_ok" == true || "$oras_ok" == true ]]; then
+            echo "OCI chart ${CHART} already exists at oci://${pushed}; not pushing"
+            if [[ "$helm_ok" == true ]]; then
+              grep -E '^(Pulled:|Digest:)' "$helm_lookup" | tee -a "$GITHUB_STEP_SUMMARY" || true
+            else
+              tee -a "$GITHUB_STEP_SUMMARY" <"$oras_lookup"
+            fi
+          elif grep -Eqi 'not found|404|manifest unknown|NAME_UNKNOWN' "$helm_lookup" \
+            && grep -Eqi 'not found|404|manifest unknown|NAME_UNKNOWN' "$oras_lookup"; then
             helm package charts/kubewaf-crowdsec --destination "$RUNNER_TEMP/pkg"
             if ! push_out="$(helm push "$RUNNER_TEMP/pkg/kubewaf-crowdsec-${CHART}.tgz" "$dest" 2>&1)"; then
               printf '%s\n' "$push_out"
@@ -88,6 +110,13 @@ jobs:
             fi
             printf '%s\n' "$push_out"
             printf '%s\n' "$push_out" | awk '/^Digest:/{print}' | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "helm show chart:" >&2
+            cat "$helm_lookup" >&2
+            echo "oras manifest fetch:" >&2
+            cat "$oras_lookup" >&2
+            echo "refusing to push ${CHART}: could not tell whether oci://${pushed}:${CHART} exists" >&2
+            exit 1
           fi
 
           # Same shape as ghcr.io/kubewaf-io/charts/kubewaf:artifacthub.io:

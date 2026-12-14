@@ -24,11 +24,23 @@ spec:
   allowedNamespaces:
     {{- toYaml $root.Values.allowedNamespaces | nindent 4 }}
   ruleRefs:
+    {{- range $sel := $rs.selectors }}
     - group: waf.kubewaf.io
       kind: CrowdSecCollection
       selector:
+        {{- if $sel.label }}
         matchLabels:
-          {{ $prefix }}{{ $rs.label }}: "true"
+          {{ $prefix }}{{ $sel.label }}: "true"
+        {{- else }}
+        matchExpressions:
+          - key: {{ $sel.key }}
+            operator: {{ $sel.operator }}
+            values:
+              {{- range $value := $sel.values }}
+              - {{ $value | quote }}
+              {{- end }}
+        {{- end }}
+    {{- end }}
 ---
 {{- end }}
 {{- end }}
