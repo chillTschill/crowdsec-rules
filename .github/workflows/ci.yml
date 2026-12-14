@@ -1,0 +1,132 @@
+name: CI
+
+permissions:
+  contents: read
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      kubewaf_source:
+        description: "e2e kubeWAF install. versions.env uses the file. ref or release overrides it."
+        type: choice
+        default: versions.env
+        options:
+          - versions.env
+          - ref
+          - release
+      kubewaf_ref:
+        description: "40-character kubeWAF commit when source is ref. Empty uses the csc-convert pin."
+        required: false
+        default: ""
+      kubewaf_chart_version:
+        description: "kubeWAF chart version when source is release. Empty uses the latest GitHub release."
+        required: false
+        default: ""
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  helm-lint:
+    name: helm-lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: ver
+        run: |
+          set -a
+          # shellcheck disable=SC1091
+          source versions.env
+          set +a
+          echo "helm=${HELM_VERSION}" >> "$GITHUB_OUTPUT"
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ steps.ver.outputs.helm }}
+      - run: make helm-lint
+
+  helm-docs:
+    name: helm-docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Render and diff
+        run: |
+          make helm-docs
+          if [[ -n "$(git status --porcelain -- charts/kubewaf-crowdsec/README.md)" ]]; then
+            git diff -- charts/kubewaf-crowdsec/README.md
+            echo "README.md is stale. Run make helm-docs and commit it." >&2
+            exit 1
+          fi
+
+  generator:
+    name: generator
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: ver
+        run: |
+          set -a
+          # shellcheck disable=SC1091
+          source versions.env
+          set +a
+          echo "go=${GO_VERSION}" >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.ver.outputs.go }}
+      - name: Regenerated chart matches the commit
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: make check
+
+  e2e:
+    name: e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: ver
+        run: |
+          set -a
+          # shellcheck disable=SC1091
+          source versions.env
+          set +a
+          {
+            echo "go=${GO_VERSION}"
+            echo "helm=${HELM_VERSION}"
+            echo "kubectl=${KUBECTL_VERSION}"
+            echo "kind=${KIND_VERSION}"
+          } >> "$GITHUB_OUTPUT"
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.ver.outputs.go }}
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        with:
+          version: ${{ steps.ver.outputs.helm }}
+      - uses: azure/setup-kubectl@bda439f5f36b99b262ebdcd3613869bddb064c8e # v5.2.0
+        with:
+          version: ${{ steps.ver.outputs.kubectl }}
+      - name: Install kind
+        run: |
+          curl -fsSL -o kind "https://kind.sigs.k8s.io/dl/${{ steps.ver.outputs.kind }}/kind-linux-$(go env GOARCH)"
+          chmod +x kind
+          sudo mv kind /usr/local/bin/kind
+          kind version
+      - name: Dispatch overrides
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          if [ "${{ inputs.kubewaf_source }}" != "versions.env" ]; then
+            echo "KUBEWAF_SOURCE=${{ inputs.kubewaf_source }}" >> "$GITHUB_ENV"
+          fi
+          if [ -n "${{ inputs.kubewaf_ref }}" ]; then
+            echo "KUBEWAF_REF=${{ inputs.kubewaf_ref }}" >> "$GITHUB_ENV"
+          fi
+          if [ -n "${{ inputs.kubewaf_chart_version }}" ]; then
+            echo "KUBEWAF_CHART_VERSION=${{ inputs.kubewaf_chart_version }}" >> "$GITHUB_ENV"
+          fi
+      - name: Kind e2e
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash test/e2e/run.sh

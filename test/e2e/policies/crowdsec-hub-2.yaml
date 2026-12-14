@@ -1,0 +1,205 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsec-hub-2
+  namespace: default
+spec:
+  allowedNamespaces: {}
+  ruleRefs:
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-3197
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-33617
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-34362
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-35078
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-35082
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-3519
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-35708
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-38205
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-40044
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-42793
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-46805
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-47218
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-49070
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-50164
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-6000
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-6553
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-6567
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2023-7028
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-0012
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-0204
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-1071
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-1212
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-22024
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-27198
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-27292
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-27348
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-27954
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-27956
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-28255
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-2862
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-28987
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-29028
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-29849
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-29973
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-32113
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-3272
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-3273
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-3408
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-34102
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-38816
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-38856
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-41713
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-4577
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-46506
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-5057
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-51482
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-51977
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-52301
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-57727
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-6205
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-6235
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-6671
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-7593
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-8181
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-8190
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-8911
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-8943
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-8963
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-9465
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2024-9474
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
+metadata:
+  name: crowdsec-hub-2
+  namespace: default
+spec:
+  mode: Blocking
+  ruleSetRefs:
+  - group: waf.kubewaf.io
+    kind: RuleSet
+    name: crowdsec-hub-2
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: eg
+status: {}

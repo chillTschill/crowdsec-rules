@@ -1,0 +1,40 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "baseBranches": ["main"],
+  "commitMessageLowerCase": "auto",
+  "semanticCommits": "enabled",
+  "semanticCommitType": "chore",
+  "github-actions": {
+    "pinDigests": true
+  },
+  "packageRules": [
+    {
+      "matchManagers": ["github-actions"],
+      "groupName": "actions"
+    },
+    {
+      "description": "Pinned csc-convert module version in versions.env.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["github.com/kubewaf-io/kubewaf"],
+      "groupName": "csc-convert"
+    },
+    {
+      "description": "CLI versions pinned in versions.env.",
+      "matchManagers": ["custom.regex"],
+      "matchPackageNames": ["helm/helm", "kubernetes/kubernetes", "kubernetes-sigs/kind", "norwoodj/helm-docs", "envoyproxy/gateway", "kindest/node", "golang"],
+      "groupName": "tools"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Pins in versions.env. The renovate comment is the line above the assignment.",
+      "managerFilePatterns": ["/^versions\\.env$/"],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>[a-z0-9-]+) depName=(?<depName>\\S+)(?:\\s+versioning=(?<versioning>\\S+))?\\n[A-Z0-9_]+=(?<currentValue>\\S+)"
+      ],
+      "versioningTemplate": "{{#if versioning}}{{{versioning}}}{{else}}semver{{/if}}"
+    }
+  ]
+}

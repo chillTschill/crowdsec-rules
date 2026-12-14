@@ -1,0 +1,108 @@
+name: Hub update
+
+# GITHUB_TOKEN pull requests do not trigger workflows, so this job refuses to
+# run unless a GitHub App or PAT is configured. See README.md.
+
+permissions:
+  contents: read
+
+on:
+  schedule:
+    - cron: "0 */4 * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: hub-update
+  cancel-in-progress: false
+
+jobs:
+  update:
+    name: update
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Require a token that triggers workflows
+        id: auth
+        env:
+          APP_ID: ${{ secrets.CROWDSEC_APP_ID }}
+          APP_KEY: ${{ secrets.CROWDSEC_APP_PRIVATE_KEY }}
+          PAT: ${{ secrets.CROWDSEC_PAT }}
+        run: |
+          set -euo pipefail
+          if [ -n "${APP_ID}" ] && [ -n "${APP_KEY}" ]; then
+            echo "mode=app" >> "$GITHUB_OUTPUT"
+          elif [ -n "${PAT}" ]; then
+            echo "mode=pat" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Hub-update PRs opened with GITHUB_TOKEN do not trigger workflows, so auto-merge would wait forever. Set CROWDSEC_APP_ID and CROWDSEC_APP_PRIVATE_KEY (GitHub App: Contents write, Pull requests write, installed on this repository), or set CROWDSEC_PAT (contents write and pull requests write on this repository)."
+            exit 1
+          fi
+
+      - name: Create GitHub App token
+        id: app
+        if: steps.auth.outputs.mode == 'app'
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ secrets.CROWDSEC_APP_ID }}
+          private-key: ${{ secrets.CROWDSEC_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 1
+          token: ${{ steps.auth.outputs.mode == 'app' && steps.app.outputs.token || secrets.CROWDSEC_PAT }}
+
+      - id: ver
+        run: |
+          set -a
+          # shellcheck disable=SC1091
+          source versions.env
+          set +a
+          echo "go=${GO_VERSION}" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ steps.ver.outputs.go }}
+
+      - name: Regenerate and commit when rules change
+        id: gen
+        env:
+          GH_TOKEN: ${{ steps.auth.outputs.mode == 'app' && steps.app.outputs.token || secrets.CROWDSEC_PAT }}
+          GITHUB_TOKEN: ${{ steps.auth.outputs.mode == 'app' && steps.app.outputs.token || secrets.CROWDSEC_PAT }}
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git checkout -B auto/hub-update
+          ./hack/hub-update.sh
+          status="$(cat .git/hub-update-status)"
+          echo "status=${status}" >> "$GITHUB_OUTPUT"
+          if [ "$status" = "NO_CHANGE" ]; then
+            exit 0
+          fi
+          if git fetch origin "+refs/heads/auto/hub-update:refs/remotes/origin/auto/hub-update"; then
+            git push --force-with-lease="refs/heads/auto/hub-update:refs/remotes/origin/auto/hub-update" origin HEAD:auto/hub-update
+          else
+            git push -u origin HEAD:auto/hub-update
+          fi
+
+      - name: Open or update the pull request
+        if: steps.gen.outputs.status == 'CHANGED'
+        env:
+          GH_TOKEN: ${{ steps.auth.outputs.mode == 'app' && steps.app.outputs.token || secrets.CROWDSEC_PAT }}
+        run: |
+          set -euo pipefail
+          title="chore: update CrowdSec hub"
+          if pr="$(gh pr list --head auto/hub-update --base main --state open --json number --jq '.[0].number')" && [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body-file .git/hub-update-body.md
+          else
+            url="$(gh pr create --base main --head auto/hub-update --title "$title" --body-file .git/hub-update-body.md)"
+            pr="$(gh pr view "$url" --json number --jq .number)"
+          fi
+          echo "pr=${pr}"
+          if ! gh pr merge "$pr" --auto --squash; then
+            echo "::error::Could not enable auto-merge. Allow auto-merge and squash merges on this repository, and require the e2e status check on main. See README.md."
+            exit 1
+          fi
