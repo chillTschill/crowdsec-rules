@@ -234,7 +234,9 @@ while IFS= read -r cs_line; do
       cs_clean="$(probe -H 'User-Agent: kubewaf')"
       log "crowdsec $cs_policy clean=$cs_clean"
       [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
-      kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true
+      log "delete $cs_policy"
+      kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true --timeout=60s \
+        || kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=false --force --grace-period=0 || true
     fi
     cs_policy="$cs_next"
     kubectl apply -f "$ROOT/test/e2e/policies/${cs_policy}.yaml"
@@ -271,7 +273,9 @@ if [[ -n "$cs_policy" ]]; then
   cs_clean="$(probe -H 'User-Agent: kubewaf')"
   log "crowdsec $cs_policy clean=$cs_clean"
   [[ "$cs_clean" == "200" ]] || die "crowdsec clean request want 200, got $cs_clean"
-  kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true
+  log "delete $cs_policy"
+  kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=true --timeout=60s \
+    || kubectl delete wafpolicy,ruleset "$cs_policy" -n default --wait=false --force --grace-period=0 || true
 fi
 
 log "PASS probes=$(wc -l <"$ROOT/test/e2e/probes.tsv" | tr -d ' ') clean=${cs_clean:-000}"
