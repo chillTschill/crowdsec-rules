@@ -220,25 +220,13 @@ while IFS=$'\t' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_cle
     done
     [[ "$cs_ready" == "true" ]] || die "$cs_policy RulesResolved or Ready was not True"
   fi
-  args=(-g -sS -o /dev/null -w '%{http_code}' --max-time 20 -H 'Host: www.example.com' -X "$cs_method")
-  if [[ "$cs_clear" == "true" ]]; then
-    # curl 8.18 on GitHub runners still sends "User-Agent: curl/<ver>" for
-    # -H 'User-Agent:'. An empty --user-agent removes that header.
-    args+=(-A '')
-  fi
-  if [[ -n "$cs_hdrs" ]]; then
-    hdr_text="$(printf '%s' "$cs_hdrs" | base64 -d)"
-    while IFS= read -r hdr_line; do
-      [[ -n "$hdr_line" ]] && args+=(-H "$hdr_line")
-    done <<<"$hdr_text"
-  fi
-  if [[ -n "$cs_body" ]]; then
-    printf '%s' "$cs_body" | base64 -d >"$ROOT/bin/crowdsec-body"
-    args+=(--data-binary @"$ROOT/bin/crowdsec-body")
-  fi
   cs_code=""
   for _ in $(seq 1 8); do
-    cs_code="$(curl "${args[@]}" "http://${NODE_IP}:${NODEPORT}${cs_path}" || true)"
+    cs_code="$(python3 "$ROOT/test/e2e/probe.py" \
+      --connect-host "$NODE_IP" --port "$NODEPORT" \
+      --method "$cs_method" --path "$cs_path" \
+      --clear-ua "$cs_clear" \
+      --headers-b64 "$cs_hdrs" --body-b64 "$cs_body" || true)"
     [[ "$cs_code" == "403" ]] && break
     sleep 2
   done
