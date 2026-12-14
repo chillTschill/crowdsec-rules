@@ -1,8 +1,9 @@
 name: Release
 
-# Package charts/kubewaf-crowdsec when its version is new.
+# Package charts/kubewaf-crowdsec when that chart version is missing from GHCR.
+# The git tag and GitHub release are not the signal: a tag can exist while
+# oci://ghcr.io/<owner>/charts/kubewaf-crowdsec:<version> was never pushed.
 # Tag: kubewaf-crowdsec-<version>
-# OCI: oci://ghcr.io/<owner>/charts/kubewaf-crowdsec
 # Also refreshes the artifacthub.io tag (Artifact Hub repository metadata).
 
 permissions:
@@ -41,19 +42,6 @@ jobs:
           echo "chart=${ver}" >> "$GITHUB_OUTPUT"
           echo "helm=${HELM_VERSION}" >> "$GITHUB_OUTPUT"
           echo "oras=${ORAS_VERSION}" >> "$GITHUB_OUTPUT"
-      - name: Skip an existing version
-        id: exists
-        env:
-          CHART: ${{ steps.ver.outputs.chart }}
-        run: |
-          set -euo pipefail
-          tag="kubewaf-crowdsec-${CHART}"
-          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "${tag} already exists; chart publish will be skipped"
-          else
-            echo "exists=false" >> "$GITHUB_OUTPUT"
-          fi
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ steps.ver.outputs.helm }}
@@ -72,7 +60,6 @@ jobs:
         env:
           CHART: ${{ steps.ver.outputs.chart }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          SKIP_CHART: ${{ steps.exists.outputs.exists }}
         run: |
           set -euo pipefail
           tag="kubewaf-crowdsec-${CHART}"
@@ -86,8 +73,12 @@ jobs:
           }
 
           mkdir -p "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/existing"
-          if [[ "$SKIP_CHART" == "true" ]] || helm pull "${dest}/kubewaf-crowdsec" --version "$CHART" --destination "$RUNNER_TEMP/existing" >/dev/null 2>&1; then
+          # Chart skip follows the registry only. A git tag is not proof the
+          # OCI version was pushed.
+          if helm pull "$dest" --version "$CHART" --destination "$RUNNER_TEMP/existing" >/dev/null 2>&1 \
+            && oras manifest fetch "${image}:${CHART}" >/dev/null 2>&1; then
             echo "OCI chart ${CHART} is already published"
+            oras manifest fetch "${image}:${CHART}" --descriptor | tee -a "$GITHUB_STEP_SUMMARY"
           else
             helm package charts/kubewaf-crowdsec --destination "$RUNNER_TEMP/pkg"
             if ! push_out="$(helm push "$RUNNER_TEMP/pkg/kubewaf-crowdsec-${CHART}.tgz" "$dest" 2>&1)"; then
@@ -114,8 +105,8 @@ jobs:
           printf '%s\n' "$ah_out"
           printf '%s\n' "$ah_out" | awk '/^Digest:/{print "artifacthub.io " $0}' | tee -a "$GITHUB_STEP_SUMMARY"
 
-          if [[ "$SKIP_CHART" == "true" ]]; then
-            echo "${tag} already exists; leaving the GitHub release in place"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "GitHub release ${tag} already exists"
           else
             ./hack/release-notes.sh > "$RUNNER_TEMP/notes.md"
             gh release create "$tag" \
