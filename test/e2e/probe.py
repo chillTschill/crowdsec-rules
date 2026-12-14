@@ -12,16 +12,23 @@ import http.client
 import sys
 
 
-class RawHTTPConnection(http.client.HTTPConnection):
-    """Send the request line as raw bytes.
+def http_target(path: str) -> str:
+    """Percent-encode bytes Envoy's HTTP/1 parser rejects.
 
-    HTTPConnection encodes the request line as ASCII. One hub probe
-    (CVE-2023-3519) puts non-ASCII bytes in the query string, and that
-    encode raises before anything is sent.
+    CVE-2023-3519's query contains bytes above 0x7E. Sent raw they are a
+    codec error (400) and never reach the WAF. The rule matches METHOD,
+    a URI suffix, and ARGS target length, so the decoded argument still
+    matches after this encoding.
     """
-
-    def _encode_request(self, request: str) -> bytes:
-        return request.encode("latin-1")
+    raw = path.encode("utf-8", "surrogateescape")
+    out = bytearray()
+    for byte in raw:
+        if 0x21 <= byte <= 0x7E:
+            out.append(byte)
+        else:
+            out.extend(f"%{byte:02X}".encode("ascii"))
+    text = out.decode("ascii")
+    return text if text.startswith("/") else "/" + text
 
 
 def multipart_body(body: bytes) -> bytes:
@@ -81,13 +88,8 @@ def main() -> None:
         ua = "kubewaf"
 
     try:
-        conn = RawHTTPConnection(args.connect_host, args.port, timeout=20)
-        # argv keeps non-UTF-8 bytes as surrogates. latin-1 on the request
-        # line puts those same bytes on the wire.
-        path = args.path.encode("utf-8", "surrogateescape").decode("latin-1")
-        if not path.startswith("/"):
-            path = "/" + path
-        conn.putrequest(args.method, path, skip_host=True, skip_accept_encoding=True)
+        conn = http.client.HTTPConnection(args.connect_host, args.port, timeout=20)
+        conn.putrequest(args.method, http_target(args.path), skip_host=True, skip_accept_encoding=True)
         conn.putheader("Host", args.http_host)
         if not clear and ua:
             conn.putheader("User-Agent", ua)
