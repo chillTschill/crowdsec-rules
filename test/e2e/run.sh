@@ -224,7 +224,9 @@ while IFS=$'\t' read -r cs_next cs_file cs_method cs_path cs_hdrs cs_body cs_cle
   fi
   args=(-g -sS -o /dev/null -w '%{http_code}' --max-time 20 -H 'Host: www.example.com' -X "$cs_method")
   if [[ "$cs_clear" == "true" ]]; then
-    args+=(-H 'User-Agent:')
+    # curl 8.18 on GitHub runners still sends "User-Agent: curl/<ver>" for
+    # -H 'User-Agent:'. An empty --user-agent removes that header.
+    args+=(-A '')
   fi
   if [[ -n "$cs_hdrs" ]]; then
     hdr_text="$(printf '%s' "$cs_hdrs" | base64 -d)"
