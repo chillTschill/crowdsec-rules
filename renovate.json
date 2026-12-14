@@ -22,7 +22,7 @@
     {
       "description": "CLI versions pinned in versions.env.",
       "matchManagers": ["custom.regex"],
-      "matchPackageNames": ["helm/helm", "kubernetes/kubernetes", "kubernetes-sigs/kind", "norwoodj/helm-docs", "envoyproxy/gateway", "kindest/node", "golang"],
+      "matchPackageNames": ["helm/helm", "kubernetes/kubernetes", "kubernetes-sigs/kind", "norwoodj/helm-docs", "envoyproxy/gateway", "kindest/node", "golang", "oras-project/oras"],
       "groupName": "tools"
     }
   ],

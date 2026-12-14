@@ -1,1 +1,3 @@
 # keep files/ and skip.txt; Helm .Files reads them
+# Published separately as the OCI tag artifacthub.io, not inside the chart.
+artifacthub-repo.yml

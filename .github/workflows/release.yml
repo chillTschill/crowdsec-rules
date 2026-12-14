@@ -3,6 +3,7 @@ name: Release
 # Package charts/kubewaf-crowdsec when its version is new.
 # Tag: kubewaf-crowdsec-<version>
 # OCI: oci://ghcr.io/<owner>/charts/kubewaf-crowdsec
+# Also refreshes the artifacthub.io tag (Artifact Hub repository metadata).
 
 permissions:
   contents: write
@@ -12,6 +13,7 @@ on:
   push:
     branches:
       - main
+  workflow_dispatch:
 
 concurrency:
   group: release-${{ github.ref }}
@@ -38,6 +40,7 @@ jobs:
           fi
           echo "chart=${ver}" >> "$GITHUB_OUTPUT"
           echo "helm=${HELM_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "oras=${ORAS_VERSION}" >> "$GITHUB_OUTPUT"
       - name: Skip an existing version
         id: exists
         env:
@@ -47,34 +50,77 @@ jobs:
           tag="kubewaf-crowdsec-${CHART}"
           if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
             echo "exists=true" >> "$GITHUB_OUTPUT"
-            echo "${tag} already exists; skipping"
+            echo "${tag} already exists; chart publish will be skipped"
           else
             echo "exists=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
-        if: steps.exists.outputs.exists == 'false'
         with:
           version: ${{ steps.ver.outputs.helm }}
-      - name: Publish the chart and the GitHub release
-        if: steps.exists.outputs.exists == 'false'
+      - name: Install oras
+        env:
+          ORAS_VERSION: ${{ steps.ver.outputs.oras }}
+        run: |
+          set -euo pipefail
+          ver="${ORAS_VERSION#v}"
+          curl -fsSL -o "$RUNNER_TEMP/oras.tgz" \
+            "https://github.com/oras-project/oras/releases/download/${ORAS_VERSION}/oras_${ver}_linux_amd64.tar.gz"
+          tar -xzf "$RUNNER_TEMP/oras.tgz" -C "$RUNNER_TEMP" oras
+          sudo mv "$RUNNER_TEMP/oras" /usr/local/bin/oras
+          oras version
+      - name: Publish the chart, Artifact Hub metadata, and the GitHub release
         env:
           CHART: ${{ steps.ver.outputs.chart }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SKIP_CHART: ${{ steps.exists.outputs.exists }}
         run: |
           set -euo pipefail
           tag="kubewaf-crowdsec-${CHART}"
-          dest="oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts/kubewaf-crowdsec"
+          dest="oci://${image}"
+          echo "$GH_TOKEN" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+          echo "$GH_TOKEN" | oras login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+
+          explain_denied() {
+            echo "::error::GHCR denied write_package on ${image}. The package is linked to kubewaf-io/kubewaf, so this repository's GITHUB_TOKEN cannot push. In the package settings, under Manage Actions access, add kubewaf-io/crowdsec-rules with role Write: https://github.com/orgs/kubewaf-io/packages/container/package/charts%2Fkubewaf-crowdsec/settings"
+          }
+
           mkdir -p "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/existing"
-          if helm pull "${dest}/kubewaf-crowdsec" --version "$CHART" --destination "$RUNNER_TEMP/existing" >/dev/null 2>&1; then
+          if [[ "$SKIP_CHART" == "true" ]] || helm pull "${dest}/kubewaf-crowdsec" --version "$CHART" --destination "$RUNNER_TEMP/existing" >/dev/null 2>&1; then
             echo "OCI chart ${CHART} is already published"
           else
             helm package charts/kubewaf-crowdsec --destination "$RUNNER_TEMP/pkg"
-            echo "$GH_TOKEN" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
-            helm push "$RUNNER_TEMP/pkg/kubewaf-crowdsec-${CHART}.tgz" "$dest"
+            if ! push_out="$(helm push "$RUNNER_TEMP/pkg/kubewaf-crowdsec-${CHART}.tgz" "$dest" 2>&1)"; then
+              printf '%s\n' "$push_out"
+              explain_denied
+              exit 1
+            fi
+            printf '%s\n' "$push_out"
+            printf '%s\n' "$push_out" | awk '/^Digest:/{print}' | tee -a "$GITHUB_STEP_SUMMARY"
           fi
-          ./hack/release-notes.sh > "$RUNNER_TEMP/notes.md"
-          gh release create "$tag" \
-            --title "kubewaf-crowdsec ${CHART}" \
-            --notes-file "$RUNNER_TEMP/notes.md" \
-            --target "$GITHUB_SHA"
-          echo "published ${dest}/kubewaf-crowdsec:${CHART} tag ${tag}"
+
+          # Same shape as ghcr.io/kubewaf-io/charts/kubewaf:artifacthub.io:
+          # empty config of type application/vnd.cncf.artifacthub.config.v1+yaml
+          # and one repository-metadata layer.
+          : > "$RUNNER_TEMP/empty"
+          if ! ah_out="$(oras push \
+            "${image}:artifacthub.io" \
+            --config "$RUNNER_TEMP/empty:application/vnd.cncf.artifacthub.config.v1+yaml" \
+            "charts/kubewaf-crowdsec/artifacthub-repo.yml:application/vnd.cncf.artifacthub.repository-metadata.layer.v1.yaml" 2>&1)"; then
+            printf '%s\n' "$ah_out"
+            explain_denied
+            exit 1
+          fi
+          printf '%s\n' "$ah_out"
+          printf '%s\n' "$ah_out" | awk '/^Digest:/{print "artifacthub.io " $0}' | tee -a "$GITHUB_STEP_SUMMARY"
+
+          if [[ "$SKIP_CHART" == "true" ]]; then
+            echo "${tag} already exists; leaving the GitHub release in place"
+          else
+            ./hack/release-notes.sh > "$RUNNER_TEMP/notes.md"
+            gh release create "$tag" \
+              --title "kubewaf-crowdsec ${CHART}" \
+              --notes-file "$RUNNER_TEMP/notes.md" \
+              --target "$GITHUB_SHA"
+          fi
+          echo "published ${dest}:${CHART} tag ${tag} and ${image}:artifacthub.io"
