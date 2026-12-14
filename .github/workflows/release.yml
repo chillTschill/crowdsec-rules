@@ -1,0 +1,80 @@
+name: Release
+
+# Package charts/kubewaf-crowdsec when its version is new.
+# Tag: kubewaf-crowdsec-<version>
+# OCI: oci://ghcr.io/<owner>/charts/kubewaf-crowdsec
+
+permissions:
+  contents: write
+  packages: write
+
+on:
+  push:
+    branches:
+      - main
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: ver
+        run: |
+          set -a
+          # shellcheck disable=SC1091
+          source versions.env
+          set +a
+          ver="$(awk '/^version:/ { print $2; exit }' charts/kubewaf-crowdsec/Chart.yaml)"
+          if ! printf '%s\n' "$ver" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "refusing chart version: ${ver}" >&2
+            exit 1
+          fi
+          echo "chart=${ver}" >> "$GITHUB_OUTPUT"
+          echo "helm=${HELM_VERSION}" >> "$GITHUB_OUTPUT"
+      - name: Skip an existing version
+        id: exists
+        env:
+          CHART: ${{ steps.ver.outputs.chart }}
+        run: |
+          set -euo pipefail
+          tag="kubewaf-crowdsec-${CHART}"
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "${tag} already exists; skipping"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
+        if: steps.exists.outputs.exists == 'false'
+        with:
+          version: ${{ steps.ver.outputs.helm }}
+      - name: Publish the chart and the GitHub release
+        if: steps.exists.outputs.exists == 'false'
+        env:
+          CHART: ${{ steps.ver.outputs.chart }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          tag="kubewaf-crowdsec-${CHART}"
+          dest="oci://ghcr.io/${GITHUB_REPOSITORY_OWNER}/charts"
+          mkdir -p "$RUNNER_TEMP/pkg" "$RUNNER_TEMP/existing"
+          if helm pull "${dest}/kubewaf-crowdsec" --version "$CHART" --destination "$RUNNER_TEMP/existing" >/dev/null 2>&1; then
+            echo "OCI chart ${CHART} is already published"
+          else
+            helm package charts/kubewaf-crowdsec --destination "$RUNNER_TEMP/pkg"
+            echo "$GH_TOKEN" | helm registry login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin
+            helm push "$RUNNER_TEMP/pkg/kubewaf-crowdsec-${CHART}.tgz" "$dest"
+          fi
+          ./hack/release-notes.sh > "$RUNNER_TEMP/notes.md"
+          gh release create "$tag" \
+            --title "kubewaf-crowdsec ${CHART}" \
+            --notes-file "$RUNNER_TEMP/notes.md" \
+            --target "$GITHUB_SHA"
+          echo "published ${dest}/kubewaf-crowdsec:${CHART} tag ${tag}"

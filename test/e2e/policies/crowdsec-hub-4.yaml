@@ -1,0 +1,70 @@
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: RuleSet
+metadata:
+  name: crowdsec-hub-4
+  namespace: default
+spec:
+  allowedNamespaces: {}
+  ruleRefs:
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-46725
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-61511
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-75650
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-7873
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-85706
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-87902
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-9082
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-96652
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-96655
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-cve-2026-96656
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-wt-2026-0001
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-connectwise-auth-bypass
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-env-access
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-laravel-debug-mode
+  - group: waf.kubewaf.io
+    kind: CrowdSecCollection
+    name: crowdsecurity-vpatch-symfony-profiler
+---
+apiVersion: waf.kubewaf.io/v1alpha1
+kind: WAFPolicy
+metadata:
+  name: crowdsec-hub-4
+  namespace: default
+spec:
+  mode: Blocking
+  ruleSetRefs:
+  - group: waf.kubewaf.io
+    kind: RuleSet
+    name: crowdsec-hub-4
+  targetRefs:
+  - group: gateway.networking.k8s.io
+    kind: Gateway
+    name: eg
+status: {}
