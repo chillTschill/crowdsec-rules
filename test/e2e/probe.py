@@ -127,9 +127,12 @@ def main() -> None:
         # Content-Length in the hub raw is for the stored bytes. Multipart
         # normalization can change the length; a short length desynchronizes
         # the connection and later reads fail.
+        # Envoy rejects the whole request (400 http1.unexpected_underscore)
+        # when a header name contains "_". CVE-2024-6235 sends
+        # NITRO_WEB_APPLICATION; the rule matches User-Name, not that header.
         skip = {"host", "user-agent", "content-length", "transfer-encoding", "connection"}
         for name, value in extra:
-            if name.lower() in skip:
+            if name.lower() in skip or "_" in name:
                 continue
             if name.lower() == "content-type" and body is not None:
                 value = xml_content_type(value, body)
