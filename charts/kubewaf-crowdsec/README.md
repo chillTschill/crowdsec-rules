@@ -8,7 +8,7 @@ kubeWAF is a dependency. This chart does not install it. The CRDs `crowdseccolle
 helm install kubewaf-crowdsec oci://ghcr.io/kubewaf-io/charts/kubewaf-crowdsec --version <version>
 ```
 
-Curated `RuleSet` objects select `CrowdSecCollection` objects by the label `crowdsec-rules.kubewaf.io/<group>: "true"`. The chart writes that label when it renders. `rulesets.vpatch`, `rulesets.wordpress`, and `rulesets.genericAttacks` install the sets (default true). Virtual patching is split into parts of at most 120 collections so one part fits in a `WAFPolicy`, which expands at most 128 objects. A collection can belong to more than one set, so name one set from a policy. The annotation `crowdsec-rules.kubewaf.io/summary` on each `RuleSet` has the count.
+Curated `RuleSet` objects group `CrowdSecCollection` objects. `rulesets.vpatch`, `rulesets.wordpress`, and `rulesets.genericAttacks` install them (default true). Virtual patching and WordPress select the chart label `crowdsec-rules.kubewaf.io/<group>: "true"`. Generic attacks selects `crowdsec.kubewaf.io/cwe` when that label is one SQLi, XSS, path-traversal, or command/code-injection CWE. A collection whose CWE label was omitted keeps the chart label. Virtual patching is split into parts of at most 120 collections so one part fits in a `WAFPolicy`, which expands at most 128 objects. A collection can belong to more than one set, so name one set from a policy. The annotation `crowdsec-rules.kubewaf.io/summary` on each `RuleSet` has the count.
 
 `make crowdsec-chart` regenerates `groups.yaml` from the collection files and `skip.txt`.
 
