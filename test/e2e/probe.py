@@ -12,6 +12,30 @@ import http.client
 import sys
 
 
+def multipart_body(body: bytes) -> bytes:
+    """CRLF line endings, and a blank line before part content.
+
+    Hub bodies are stored with LF. One Telerik part also omits the blank line
+    between Content-Type and <DLL_CONTENT>, which Coraza reads as a header and
+    answers 400 before the vpatch rule runs.
+    """
+    if b"\r\n" not in body:
+        body = body.replace(b"\n", b"\r\n")
+    lines = body.split(b"\r\n")
+    out: list[bytes] = []
+    for line in lines:
+        if (
+            out
+            and b":" in out[-1]
+            and line
+            and b":" not in line
+            and not line.startswith(b"--")
+        ):
+            out.append(b"")
+        out.append(line)
+    return b"\r\n".join(out)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--connect-host", required=True)
@@ -34,10 +58,8 @@ def main() -> None:
             extra.append((name.strip(), value.strip()))
     body = base64.b64decode(args.body_b64) if args.body_b64 else None
     ctype = next((value for name, value in extra if name.lower() == "content-type"), "")
-    # Hub raw bodies are stored with LF. Coraza's multipart parser only ends a
-    # MIME header on CRLF, so an LF-only body is rejected as 400 before the rule.
-    if body is not None and ctype.lower().startswith("multipart/") and b"\r\n" not in body:
-        body = body.replace(b"\n", b"\r\n")
+    if body is not None and ctype.lower().startswith("multipart/"):
+        body = multipart_body(body)
     clear = args.clear_ua == "true"
     ua = ""
     for name, value in extra:
