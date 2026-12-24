@@ -12,7 +12,10 @@ kubeWAF must already be installed. This chart does not install the operator or t
 helm install kubewaf-crowdsec oci://ghcr.io/kubewaf-io/charts/kubewaf-crowdsec --version 0.2.0
 ```
 
-The chart installs curated `RuleSet` objects. Point a `WAFPolicy` at one of them. A policy expands at most 128 objects, so virtual patching is more than one `RuleSet`. `skip.txt` leaves out rules that do not admit.
+The chart installs curated `RuleSet` objects. Point a `WAFPolicy` at one of them.
+A policy expands at most 128 objects. Virtual patching is larger than that, so it is split into `crowdsec-vpatch-1` and `crowdsec-vpatch-2`, and one `WAFPolicy` cannot enforce both. Name one curated `RuleSet` per policy: the other sets overlap, and a collection included twice fails to resolve.
+
+Not every hub rule is packaged. [`skip.txt`](charts/kubewaf-crowdsec/skip.txt) lists the ones left out, including some virtual patches for well-known CVEs, with the reason for each. Check it before you rely on the chart for a specific CVE.
 
 `make crowdsec-chart` regenerates `charts/kubewaf-crowdsec/files`, `groups.yaml`, `skip.txt`, and the e2e probes from the hub commit in `versions.env`.
 
@@ -33,9 +36,9 @@ The hub commit is `kubewaf.io/hub-commit`.
 
 `.github/workflows/hub-update.yml` runs every four hours (`cron: 0 */4 * * *`) and on `workflow_dispatch`. It resolves `crowdsecurity/hub` `main` and regenerates the chart. No generated change, no pull request. A change updates `versions.env`, bumps the chart patch version, and opens or updates one pull request on `auto/hub-update`. The body has the hub SHA and the added, removed, and changed rule files. Auto-merge is squash and waits on the `e2e` check. The updater force-with-lease pushes that branch so the open PR stays a single commit.
 
-Push to `main` runs `.github/workflows/release.yml`. It pushes the OCI chart only when that version is not already in GHCR, at the tag `helm push` writes (`.../kubewaf-crowdsec/kubewaf-crowdsec:<version>`). An existing version is left as it is. A missing GitHub release is created. Merging a chart version bump publishes that version.
+Push to `main` runs `.github/workflows/release.yml`. It pushes the OCI chart only when that version is not already in GHCR, at the tag `helm push` writes (`ghcr.io/kubewaf-io/charts/kubewaf-crowdsec:<version>`). An existing version is left as it is. A missing GitHub release is created. Merging a chart version bump publishes that version.
 
-`cmd/csc-convert` stays in kubeWAF. `versions.env` pins `go run github.com/kubewaf-io/kubewaf/cmd/csc-convert@v0.3.0-beta.3`.
+`cmd/csc-convert` stays in kubeWAF. `CSC_CONVERT_VERSION` in `versions.env` pins the release it runs from.
 
 ## E2E
 
